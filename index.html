@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cal-FF Map: California Factory Farm Facilities (unofficial demo)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<style>
+  :root {
+    --paper: #f6f3ec;
+    --panel: #fbfaf6;
+    --ink: #1f2420;
+    --ink-2: #4a524c;
+    --ink-3: #7a817b;
+    --rule: #dcd6c8;
+    --accent: #8c3b1e;
+    --focus: #1d5fd1;
+    --c-cattle: #b5651d;
+    --c-dairy: #2f6f8f;
+    --c-poultry: #c9a227;
+    --c-swine: #b0417a;
+    --c-other: #6b7a5e;
+    --sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+    --serif: "Fraunces", Georgia, serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    font: 14px/1.45 var(--sans); color: var(--ink); background: var(--paper);
+    display: grid; grid-template-rows: auto 1fr auto; min-height: 100vh;
+  }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .skip { position: absolute; left: -999px; top: 0; background: var(--ink); color: #fff; padding: 8px 12px; z-index: 50; }
+  .skip:focus { left: 8px; top: 8px; }
+
+  header.masthead {
+    display: flex; align-items: baseline; gap: 20px; flex-wrap: wrap;
+    padding: 18px 24px 14px; border-bottom: 1px solid var(--rule); background: var(--paper);
+  }
+  .masthead h1 { font: 650 24px/1.1 var(--serif); letter-spacing: -0.01em; margin: 0; }
+  .masthead h1 span { color: var(--accent); }
+  .masthead p { margin: 0; color: var(--ink-2); max-width: 64ch; }
+  .tag { font: 500 11px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--ink-3);
+         border: 1px solid var(--rule); padding: 2px 7px; border-radius: 3px; margin-left: auto; white-space: nowrap; }
+
+  main { display: grid; grid-template-columns: 300px 1fr; min-height: 0; }
+  aside.filters { border-right: 1px solid var(--rule); background: var(--panel); padding: 18px 20px 24px; overflow-y: auto; max-height: calc(100vh - 110px); position: sticky; top: 0; }
+  .stat { display: flex; align-items: baseline; gap: 8px; margin-bottom: 14px; }
+  .stat b { font: 650 34px/1 var(--serif); font-variant-numeric: tabular-nums; }
+  .stat small { color: var(--ink-3); }
+  fieldset { border: 0; border-top: 1px solid var(--rule); margin: 0; padding: 14px 0 6px; min-width: 0; }
+  fieldset > legend { float: left; width: 100%; }
+  fieldset > legend + * { clear: both; }
+  legend, .lbl { font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--ink-2); padding: 0; margin-bottom: 8px; display: block; }
+  .chk { display: flex; align-items: center; gap: 9px; padding: 3px 0; cursor: pointer; }
+  .chk input { margin: 0; width: 15px; height: 15px; accent-color: var(--ink); }
+  .sw { width: 11px; height: 11px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px rgba(0,0,0,.12); }
+  .chk .n { margin-left: auto; font: 12px var(--mono); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+  select, input[type=search], input[type=number] {
+    width: 100%; font: inherit; color: var(--ink); background: #fff; border: 1px solid var(--rule);
+    border-radius: 4px; padding: 7px 9px;
+  }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .field { margin-bottom: 10px; }
+  .field label { display: block; font-size: 12px; color: var(--ink-2); margin-bottom: 4px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .rangeval { font: 12px var(--mono); color: var(--ink-2); }
+  .btns { display: flex; gap: 8px; margin-top: 14px; }
+  button { font: 500 13px var(--sans); cursor: pointer; border-radius: 4px; padding: 7px 12px; border: 1px solid var(--ink); background: var(--ink); color: #fff; }
+  button.ghost { background: transparent; color: var(--ink); border-color: var(--rule); }
+  button:hover { filter: brightness(1.12); }
+  .hint { font-size: 12px; color: var(--ink-3); margin-top: 10px; }
+
+  .content { display: grid; grid-template-rows: minmax(420px, 62vh) auto; min-width: 0; }
+  .content { min-width: 0; }
+  .mapwrap { position: relative; border-bottom: 1px solid var(--rule); overflow: hidden; }
+  #map { position: absolute; inset: 0; }
+  .maplegend { position: absolute; left: 12px; bottom: 30px; background: rgba(251,250,246,.94); border: 1px solid var(--rule);
+               border-radius: 4px; padding: 8px 10px; font-size: 12px; z-index: 2; }
+  .maplegend div { display: flex; gap: 7px; align-items: center; }
+  .maplegend .t { font: 600 10px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--ink-3); margin-bottom: 4px; }
+  .maperr { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); background: #fff3cd; border: 1px solid #e0c56a; padding: 6px 10px; border-radius: 4px; font-size: 12px; z-index: 3; display: none; }
+
+  /* drawer */
+  .drawer { position: absolute; top: 0; right: 0; bottom: 0; width: 340px; max-width: 90%; background: var(--panel);
+            border-left: 1px solid var(--rule); box-shadow: -10px 0 30px rgba(0,0,0,.08); transform: translateX(105%);
+            transition: transform .22s ease; z-index: 4; overflow-y: auto; padding: 18px 20px; }
+  .drawer.open { transform: none; }
+  .drawer h2 { font: 650 20px/1.2 var(--serif); margin: 2px 0 4px; }
+  .drawer .kicker { font: 500 11px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--ink-3); }
+  .drawer .close { position: absolute; top: 12px; right: 12px; padding: 4px 9px; }
+  dl { display: grid; grid-template-columns: 128px 1fr; gap: 6px 10px; margin: 14px 0; }
+  dt { color: var(--ink-3); font-size: 12px; }
+  dd { margin: 0; font: 13px var(--mono); word-break: break-word; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font: 500 12px var(--sans); padding: 2px 8px 2px 6px; border-radius: 99px; background: #fff; border: 1px solid var(--rule); }
+
+  section.tablewrap { padding: 16px 24px 24px; min-width: 0; }
+  .tablehead { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
+  .tablehead h2 { font: 650 18px var(--serif); margin: 0; }
+  .tablehead .meta { color: var(--ink-3); font-size: 12px; }
+  .tablehead .sp { flex: 1; }
+  .scroller { max-height: 440px; overflow: auto; border: 1px solid var(--rule); border-radius: 4px; background: #fff; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  thead th { position: sticky; top: 0; background: var(--panel); text-align: left; font: 600 11px var(--mono); text-transform: uppercase;
+             letter-spacing: .06em; color: var(--ink-2); border-bottom: 1px solid var(--rule); padding: 0; white-space: nowrap; }
+  thead th button { all: unset; display: block; padding: 8px 10px; cursor: pointer; width: 100%; box-sizing: border-box; }
+  thead th button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  th[aria-sort=ascending] button::after { content: " ▲"; }
+  th[aria-sort=descending] button::after { content: " ▼"; }
+  td { padding: 6px 10px; border-bottom: 1px solid #efebe2; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td.num { text-align: right; font-family: var(--mono); }
+  tbody tr:hover { background: #faf6ec; }
+  tbody tr.sel { background: #f3e7d6; }
+  td button.link { all: unset; font: 500 13px var(--mono); color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+  td button.link:focus-visible { outline: 2px solid var(--focus); }
+
+  footer { border-top: 1px solid var(--rule); padding: 10px 24px; font-size: 12px; color: var(--ink-3); display: flex; gap: 16px; flex-wrap: wrap; }
+  footer a { color: var(--ink-2); }
+
+  .maplibregl-popup-content { font: 13px var(--sans); border-radius: 4px; padding: 8px 12px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  @media (max-width: 860px) {
+    main { grid-template-columns: 1fr; }
+    aside.filters { position: static; max-height: none; border-right: 0; border-bottom: 1px solid var(--rule); }
+  }
+  @media (prefers-reduced-motion: reduce) { .drawer { transition: none; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#table">Skip to facility table</a>
+<header class="masthead">
+  <h1>Cal-FF <span>/</span> California factory farm facilities</h1>
+  <p>Map view of 2,121 animal facilities detected from aerial imagery in the Stanford RegLab Cal-FF dataset. Click a point or a table row for details.</p>
+  <span class="tag">Unofficial demo</span>
+</header>
+
+<main>
+  <aside class="filters" aria-label="Filters">
+    <div class="stat" aria-live="polite"><b id="count">0</b><small>of <span id="total">0</span> facilities shown</small></div>
+
+    <fieldset>
+      <legend>Animal type</legend>
+      <div id="animalChecks"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Place</legend>
+      <div class="field">
+        <label for="county">County</label>
+        <select id="county"><option value="">All counties</option></select>
+      </div>
+      <div class="field">
+        <label for="q">Facility ID, ZIP or census tract</label>
+        <input id="q" type="search" placeholder="e.g. 93274" autocomplete="off">
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Facility</legend>
+      <div class="field">
+        <label for="minfp">Minimum footprint: <span class="rangeval" id="minfpVal"></span></label>
+        <input id="minfp" type="range" min="0" max="5" step="1" value="0" aria-describedby="minfpVal">
+      </div>
+      <div class="field">
+        <label for="builtBy">Built by end of year (construction upper bound): <span class="rangeval" id="builtByVal"></span></label>
+        <input id="builtBy" type="range" min="1985" max="2017" step="1" value="2017" aria-describedby="builtByVal">
+      </div>
+      <div class="row2">
+        <div class="field">
+          <label for="status">Status</label>
+          <select id="status">
+            <option value="">Any</option>
+            <option value="active">No destruction date</option>
+            <option value="gone">Destruction dated</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="permit">Permit match</label>
+          <select id="permit">
+            <option value="">Any</option>
+            <option value="yes">Matched</option>
+            <option value="no">Unmatched</option>
+          </select>
+        </div>
+      </div>
+      <label class="chk"><input type="checkbox" id="lagoon"> Has lagoon (annotation)</label>
+      <label class="chk"><input type="checkbox" id="indoor"> Primarily indoors (annotation)</label>
+    </fieldset>
+
+    <div class="btns">
+      <button id="export" type="button">Export CSV</button>
+      <button id="reset" type="button" class="ghost">Reset filters</button>
+    </div>
+    <p class="hint">Export contains the filtered rows with the fields shown in the details panel.</p>
+  </aside>
+
+  <div class="content">
+    <div class="mapwrap">
+      <div id="map" role="region" aria-label="Map of facilities in California. Use the table below for keyboard access to each facility."></div>
+      <div class="maperr" id="mapErr" role="status"></div>
+      <div class="maplegend" id="legend" aria-hidden="true"></div>
+      <aside class="drawer" id="drawer" aria-label="Facility details" aria-hidden="true" inert>
+        <button class="ghost close" id="closeDrawer" type="button" aria-label="Close details">Close</button>
+        <div id="drawerBody"></div>
+      </aside>
+    </div>
+
+    <section class="tablewrap" id="table" aria-labelledby="tableTitle" tabindex="-1">
+      <div class="tablehead">
+        <h2 id="tableTitle">Facilities</h2>
+        <span class="meta" id="tableMeta"></span>
+        <span class="sp"></span>
+      </div>
+      <div class="scroller">
+        <table>
+          <caption class="sr">Filtered facilities. Column headers sort the table.</caption>
+          <thead><tr id="thead"></tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <span>Data: RegLab Cal-FF (CC0). Unofficial demo.</span>
+  <a href="https://huggingface.co/datasets/reglab/cal-ff" rel="noopener">Dataset on Hugging Face</a>
+  <span>Basemap: OpenFreeMap / OpenStreetMap contributors</span>
+</footer>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+(() => {
+  // Group the 11 raw animal_type values into 5 colour groups. Raw value is kept and shown.
+  const GROUPS = [
+    { key: 'cattle',  label: 'Cattle',  color: '#b5651d', test: a => a === 'cattle' || a === 'goat, cattle' },
+    { key: 'dairy',   label: 'Dairy',   color: '#2f6f8f', test: a => a.includes('dairy') },
+    { key: 'poultry', label: 'Poultry', color: '#c9a227', test: a => a.includes('poultry') },
+    { key: 'swine',   label: 'Swine',   color: '#b0417a', test: a => a === 'swine' },
+    { key: 'other',   label: 'Other / unknown', color: '#6b7a5e', test: () => true },
+  ];
+  // first match wins, except 'poultry, cattle' is treated as poultry (mixed)
+  const groupOf = a => (a === 'poultry, cattle' ? 'poultry' : GROUPS.find(g => g.test(a)).key);
+  const FP_STEPS = [0, 1000, 5000, 10000, 25000, 50000]; // square metres
+  const fmtInt = n => n == null ? '' : Math.round(n).toLocaleString('en-US');
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const yes = b => b === true ? 'Yes' : b === false ? 'No' : '';
+
+  const COLS = [
+    { k: 'id', t: 'Facility ID' },
+    { k: 'animal', t: 'Animal type' },
+    { k: 'county', t: 'County' },
+    { k: 'zip', t: 'ZIP' },
+    { k: 'nb', t: 'Buildings', num: true },
+    { k: 'fp', t: 'Footprint m²', num: true },
+    { k: 'cu', t: 'Built by' },
+    { k: 'du', t: 'Gone by' },
+    { k: 'permits', t: 'Permits', num: true },
+    { k: 'pop', t: 'Permitted pop.', num: true },
+  ];
+  const EXPORT_FIELDS = [
+    ['facility_id','id'],['latitude','lat'],['longitude','lon'],['animal_type','animal'],['county','county'],['zip_code','zip'],
+    ['census_tract','tract'],['census_blockgroup','bg'],['n_buildings','nb'],['footprint_sq_m','fp'],
+    ['construction_lower','cl'],['construction_upper','cu'],['destruction_lower','dl'],['destruction_upper','du'],
+    ['has_lagoon','lagoon'],['is_primarily_indoors','indoor'],['significant_population_change','popchg'],
+    ['n_best_permit_matches','permits'],['permit_wdids','wdid'],['regulatory_programs','prog'],['cafo_population_sum','pop'],
+  ];
+
+  let ALL = [], FILTERED = [], sortKey = 'fp', sortDir = -1, selectedId = null, map, mapReady = false;
+  const $ = id => document.getElementById(id);
+
+  function controls() {
+    const animals = [...document.querySelectorAll('#animalChecks input:checked')].map(i => i.value);
+    return {
+      animals: new Set(animals), county: $('county').value, q: $('q').value.trim().toLowerCase(),
+      minfp: FP_STEPS[+$('minfp').value], builtBy: +$('builtBy').value,
+      status: $('status').value, permit: $('permit').value, lagoon: $('lagoon').checked, indoor: $('indoor').checked,
+    };
+  }
+
+  function apply() {
+    const c = controls();
+    $('minfpVal').textContent = c.minfp ? fmtInt(c.minfp) + ' m²' : 'any';
+    $('builtByVal').textContent = c.builtBy >= 2017 ? 'any' : c.builtBy;
+    FILTERED = ALL.filter(r =>
+      c.animals.has(r.group) &&
+      (!c.county || r.county === c.county) &&
+      (!c.q || r.id.includes(c.q) || r.zip.includes(c.q) || r.tract.includes(c.q)) &&
+      r.fp >= c.minfp &&
+      (c.builtBy >= 2017 || (r.cu && +r.cu.slice(0, 4) <= c.builtBy)) &&
+      (!c.status || (c.status === 'gone') === !!r.du) &&
+      (!c.permit || (c.permit === 'yes') === r.permits > 0) &&
+      (!c.lagoon || r.lagoon === true) &&
+      (!c.indoor || r.indoor === true)
+    );
+    $('count').textContent = fmtInt(FILTERED.length);
+    if (mapReady) {
+      map.getSource('fac').setData({ type: 'FeatureCollection', features: FILTERED.map(r => r.f) });
+    }
+    renderTable();
+  }
+
+  function renderTable() {
+    const rows = FILTERED.slice().sort((a, b) => {
+      const x = a[sortKey], y = b[sortKey];
+      if (x == null || x === '') return 1; if (y == null || y === '') return -1;
+      return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))) * sortDir;
+    });
+    const LIMIT = 600;
+    $('tableMeta').textContent = rows.length > LIMIT
+      ? `Showing first ${LIMIT} of ${fmtInt(rows.length)} rows (sorted). Export includes all.`
+      : `${fmtInt(rows.length)} rows`;
+    $('tbody').innerHTML = rows.slice(0, LIMIT).map(r => `<tr data-id="${esc(r.id)}"${r.id === selectedId ? ' class="sel"' : ''}>` +
+      COLS.map(c => {
+        let v = r[c.k];
+        if (c.k === 'id') return `<td><button class="link" type="button" data-open="${esc(r.id)}" aria-label="Show facility ${esc(r.id)} on map">${esc(v)}</button></td>`;
+        if (c.k === 'animal') return `<td><span class="sw" style="display:inline-block;background:${r.color};margin-right:7px;vertical-align:-1px"></span>${esc(v)}</td>`;
+        if (c.num) return `<td class="num">${v == null ? '' : fmtInt(v)}</td>`;
+        return `<td>${esc(v)}</td>`;
+      }).join('') + '</tr>').join('');
+    document.querySelectorAll('#thead th').forEach(th => {
+      th.setAttribute('aria-sort', th.dataset.k === sortKey ? (sortDir > 0 ? 'ascending' : 'descending') : 'none');
+    });
+  }
+
+  function openDrawer(id, fly) {
+    const r = ALL.find(x => x.id === id); if (!r) return;
+    selectedId = id;
+    const g = GROUPS.find(g => g.key === r.group);
+    $('drawerBody').innerHTML = `
+      <div class="kicker">Facility</div>
+      <h2>#${esc(r.id)}</h2>
+      <span class="pill"><span class="sw" style="background:${g.color}"></span>${esc(r.animal)}</span>
+      <dl>
+        <dt>County</dt><dd>${esc(r.county) || '<em>not recorded</em>'}</dd>
+        <dt>ZIP code</dt><dd>${esc(r.zip) || '<em>not recorded</em>'}</dd>
+        <dt>Census tract / BG</dt><dd>${esc(r.tract)} / ${esc(r.bg)}</dd>
+        <dt>Coordinates</dt><dd>${r.lat.toFixed(5)}, ${r.lon.toFixed(5)}</dd>
+        <dt>Buildings</dt><dd>${fmtInt(r.nb)}</dd>
+        <dt>Footprint</dt><dd>${fmtInt(r.fp)} m²</dd>
+        <dt>Construction</dt><dd>${esc(r.cl) || '?'} to ${esc(r.cu) || '?'}</dd>
+        <dt>Destruction</dt><dd>${r.dl || r.du ? `${esc(r.dl) || '?'} to ${esc(r.du) || '?'}` : 'none recorded'}</dd>
+        <dt>Has lagoon</dt><dd>${yes(r.lagoon)}</dd>
+        <dt>Primarily indoors</dt><dd>${yes(r.indoor)}</dd>
+        <dt>Sig. pop. change</dt><dd>${yes(r.popchg)}</dd>
+        <dt>Permit matches</dt><dd>${r.permits}</dd>
+        ${r.permits ? `<dt>Permit WDID</dt><dd>${esc(r.wdid).replace(/;/g, '<br>')}</dd>
+        <dt>Program</dt><dd>${esc(r.prog)}</dd>
+        <dt>Permitted pop.</dt><dd>${r.pop == null ? 'not stated' : fmtInt(r.pop)}</dd>` : ''}
+      </dl>
+      <p class="hint">Construction/destruction are date bounds from the dataset, not exact dates. Permitted population is the sum of <code>cafo_population</code> across best permit matches.</p>`;
+    const d = $('drawer'); d.classList.add('open'); d.setAttribute('aria-hidden', 'false'); d.inert = false;
+    document.querySelectorAll('#tbody tr').forEach(tr => tr.classList.toggle('sel', tr.dataset.id === id));
+    if (mapReady) {
+      map.getSource('sel').setData({ type: 'FeatureCollection', features: [r.f] });
+      if (fly) map.flyTo({ center: [r.lon, r.lat], zoom: Math.max(map.getZoom(), 12), duration: 900 });
+    }
+    $('closeDrawer').focus({ preventScroll: true });
+  }
+  function closeDrawer() {
+    const d = $('drawer'); d.classList.remove('open'); d.setAttribute('aria-hidden', 'true'); d.inert = true;
+    if (mapReady) map.getSource('sel').setData({ type: 'FeatureCollection', features: [] });
+    const btn = document.querySelector(`[data-open="${selectedId}"]`);
+    selectedId = null;
+    document.querySelectorAll('#tbody tr.sel').forEach(tr => tr.classList.remove('sel'));
+    if (btn) btn.focus();
+  }
+
+  function exportCSV() {
+    const q = v => { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
+    const lines = [EXPORT_FIELDS.map(f => f[0]).join(',')].concat(FILTERED.map(r => EXPORT_FIELDS.map(([, k]) => q(r[k])).join(',')));
+    const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = `calff_filtered_${FILTERED.length}.csv`;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  function buildUI() {
+    const counts = {}; ALL.forEach(r => counts[r.group] = (counts[r.group] || 0) + 1);
+    $('animalChecks').innerHTML = GROUPS.map(g => `<label class="chk"><input type="checkbox" value="${g.key}" checked>
+      <span class="sw" style="background:${g.color}"></span>${g.label}<span class="n">${fmtInt(counts[g.key] || 0)}</span></label>`).join('');
+    $('legend').innerHTML = '<div class="t">Animal type</div>' + GROUPS.map(g => `<div><span class="sw" style="background:${g.color}"></span>${g.label}</div>`).join('');
+    const cc = {}; ALL.forEach(r => { const k = r.county || ''; cc[k] = (cc[k] || 0) + 1; });
+    Object.keys(cc).filter(Boolean).sort().forEach(k => $('county').insertAdjacentHTML('beforeend', `<option value="${esc(k)}">${esc(k)} (${cc[k]})</option>`));
+    $('total').textContent = fmtInt(ALL.length);
+    $('thead').innerHTML = COLS.map(c => `<th scope="col" data-k="${c.k}" aria-sort="none"><button type="button">${c.t}</button></th>`).join('');
+    $('thead').addEventListener('click', e => {
+      const th = e.target.closest('th'); if (!th) return;
+      if (sortKey === th.dataset.k) sortDir *= -1; else { sortKey = th.dataset.k; sortDir = COLS.find(c => c.k === sortKey).num ? -1 : 1; }
+      renderTable();
+    });
+    $('tbody').addEventListener('click', e => { const b = e.target.closest('[data-open]'); if (b) openDrawer(b.dataset.open, true); });
+    ['county','minfp','builtBy','status','permit','lagoon','indoor'].forEach(id => $(id).addEventListener('input', apply));
+    $('animalChecks').addEventListener('change', apply);
+    let t; $('q').addEventListener('input', () => { clearTimeout(t); t = setTimeout(apply, 150); });
+    $('export').addEventListener('click', exportCSV);
+    $('reset').addEventListener('click', () => {
+      document.querySelectorAll('#animalChecks input').forEach(i => i.checked = true);
+      ['county','q','status','permit'].forEach(id => $(id).value = '');
+      $('minfp').value = 0; $('builtBy').value = 2017; $('lagoon').checked = $('indoor').checked = false; apply();
+    });
+    $('closeDrawer').addEventListener('click', closeDrawer);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('drawer').classList.contains('open')) closeDrawer(); });
+  }
+
+  const RASTER_FALLBACK = {
+    version: 8,
+    sources: { carto: { type: 'raster', tileSize: 256, attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
+      tiles: ['a','b','c'].map(s => `https://${s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png`) } },
+    layers: [{ id: 'carto', type: 'raster', source: 'carto' }],
+  };
+
+  function addLayers() {
+    map.addSource('fac', { type: 'geojson', data: { type: 'FeatureCollection', features: FILTERED.map(r => r.f) } });
+    map.addSource('sel', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    const colorExpr = ['match', ['get', 'group']]; GROUPS.forEach(g => colorExpr.push(g.key, g.color)); colorExpr.push('#888');
+    map.addLayer({ id: 'fac-circles', type: 'circle', source: 'fac', paint: {
+      'circle-color': colorExpr,
+      'circle-radius': ['interpolate', ['linear'], ['zoom'],
+        5, ['interpolate', ['linear'], ['sqrt', ['get', 'fp']], 0, 2, 300, 5.5],
+        11, ['interpolate', ['linear'], ['sqrt', ['get', 'fp']], 0, 4, 300, 14]],
+      'circle-opacity': 0.82, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 0.8,
+    }});
+    map.addLayer({ id: 'sel-ring', type: 'circle', source: 'sel', paint: {
+      'circle-radius': 13, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#1f2420', 'circle-stroke-width': 2.5 }});
+    const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 8 });
+    map.on('mouseenter', 'fac-circles', e => {
+      map.getCanvas().style.cursor = 'pointer';
+      const p = e.features[0].properties;
+      popup.setLngLat(e.features[0].geometry.coordinates).setHTML(
+        `<b>#${esc(p.id)}</b> · ${esc(p.animal)}<br><span style="color:#7a817b">${esc(p.county || 'County not recorded')} · ${fmtInt(p.fp)} m²</span>`).addTo(map);
+    });
+    map.on('mouseleave', 'fac-circles', () => { map.getCanvas().style.cursor = ''; popup.remove(); });
+    map.on('click', 'fac-circles', e => openDrawer(String(e.features[0].properties.id), false));
+    mapReady = true;
+    window.__calff = { ready: true, map };
+  }
+
+  function initMap() {
+    let fellBack = false;
+    map = new maplibregl.Map({
+      container: 'map', style: 'https://tiles.openfreemap.org/styles/positron',
+      bounds: [[-124.6, 32.4], [-114.0, 42.1]], fitBoundsOptions: { padding: 20 }, attributionControl: { compact: true },
+    });
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+    map.addControl(new maplibregl.ScaleControl({ unit: 'imperial' }), 'bottom-right');
+    const fallback = (why) => {
+      if (fellBack || mapReady) return; fellBack = true;
+      console.warn('Vector basemap unavailable, using raster fallback:', why);
+      $('mapErr').textContent = 'Vector basemap unavailable; using raster tiles.'; $('mapErr').style.display = 'block';
+      map.setStyle(RASTER_FALLBACK);
+      map.once('style.load', addLayers);
+    };
+    const timer = setTimeout(() => fallback('timeout'), 8000);
+    map.once('load', () => { clearTimeout(timer); if (!fellBack) addLayers(); });
+    map.on('error', e => { if (!map.isStyleLoaded() && !mapReady) fallback(e && e.error && e.error.message); });
+  }
+
+  fetch('data/facilities.points.json').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(fc => {
+    ALL = fc.features.map(f => {
+      const p = f.properties; const [lon, lat] = f.geometry.coordinates; const group = groupOf(p.animal);
+      p.group = group;
+      return { ...p, lon, lat, group, color: GROUPS.find(g => g.key === group).color, f };
+    });
+    FILTERED = ALL;
+    buildUI(); apply();
+    if (window.maplibregl) initMap(); else { $('mapErr').textContent = 'Map library failed to load; table still works.'; $('mapErr').style.display = 'block'; }
+  }).catch(err => {
+    $('tableMeta').textContent = 'Could not load data/facilities.points.json (' + err.message + '). Serve this folder over HTTP, not file://.';
+  });
+})();
+</script>
+</body>
+</html>
